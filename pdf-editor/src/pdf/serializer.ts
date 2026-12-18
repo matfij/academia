@@ -21,7 +21,12 @@ import {
   type ToUnicodeMap,
 } from './toUnicode';
 import { buildLogicalTree, buildPhysicalTree } from './treeBuilder';
-import type { BinaryStreamEntry, ObjectLocation, ParsedPdfDocument } from './types';
+import type {
+  BinaryStreamEntry,
+  ObjectLocation,
+  PageSourceMapping,
+  ParsedPdfDocument,
+} from './types';
 
 const BINARY_SUBTYPES = new Set([
   '/Image',
@@ -203,6 +208,7 @@ function contentStreamBytesToEditableText(bytes: Uint8Array): string {
 interface StreamContextInfo {
   knownTextStreams: Set<string>;
   streamFontMaps: Map<string, Map<string, ToUnicodeMap>>;
+  pageMappings: PageSourceMapping[];
 }
 
 /**
@@ -214,6 +220,7 @@ interface StreamContextInfo {
 function collectStreamContext(context: PDFContext): StreamContextInfo {
   const knownTextStreams = new Set<string>();
   const streamFontMaps = new Map<string, Map<string, ToUnicodeMap>>();
+  const pageMappings: PageSourceMapping[] = [];
   const visitedRefs = new Set<string>();
 
   const registerResources = (
@@ -318,10 +325,12 @@ function collectStreamContext(context: PDFContext): StreamContextInfo {
     }
 
     // Page node: register all /Contents streams
+    const contentObjKeys: string[] = [];
     const contentsObj = nodeObj.get(PDFName.of('Contents'));
     if (contentsObj instanceof PDFRef) {
       const cKey = makeObjKey(contentsObj);
       knownTextStreams.add(cKey);
+      contentObjKeys.push(cKey);
       if (mergedFonts.size > 0) {
         streamFontMaps.set(cKey, mergedFonts);
       }
@@ -330,11 +339,20 @@ function collectStreamContext(context: PDFContext): StreamContextInfo {
         if (item instanceof PDFRef) {
           const cKey = makeObjKey(item);
           knownTextStreams.add(cKey);
+          contentObjKeys.push(cKey);
           if (mergedFonts.size > 0) {
             streamFontMaps.set(cKey, mergedFonts);
           }
         }
       }
+    }
+
+    if (nodeRefOrObj instanceof PDFRef) {
+      pageMappings.push({
+        pageNumber: pageMappings.length + 1,
+        pageObjKey: makeObjKey(nodeRefOrObj),
+        contentObjKeys,
+      });
     }
   };
 
@@ -352,7 +370,7 @@ function collectStreamContext(context: PDFContext): StreamContextInfo {
     }
   }
 
-  return { knownTextStreams, streamFontMaps };
+  return { knownTextStreams, streamFontMaps, pageMappings };
 }
 
 export function formatPdfObject(
@@ -507,7 +525,8 @@ export async function parsePdfToSource(
   }
 
   const context = pdfDoc.context;
-  const { knownTextStreams, streamFontMaps } = collectStreamContext(context);
+  const { knownTextStreams, streamFontMaps, pageMappings } =
+    collectStreamContext(context);
 
   const allObjects = context
     .enumerateIndirectObjects()
@@ -641,6 +660,7 @@ export async function parsePdfToSource(
     objectCount: allObjects.length,
     objectLocations,
     binaryStreams,
+    pageMappings,
     logicalTree,
     physicalTree,
     warnings,

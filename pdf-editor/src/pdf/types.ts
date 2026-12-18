@@ -23,6 +23,12 @@ export interface TreeNode {
   children?: TreeNode[];
 }
 
+export interface PageSourceMapping {
+  pageNumber: number;
+  pageObjKey: string;
+  contentObjKeys: string[];
+}
+
 export interface ParsedPdfDocument {
   fileName: string;
   pdfVersion: string;
@@ -30,6 +36,7 @@ export interface ParsedPdfDocument {
   objectCount: number;
   objectLocations: Map<string, ObjectLocation>;
   binaryStreams: Map<string, BinaryStreamEntry>;
+  pageMappings: PageSourceMapping[];
   logicalTree: TreeNode[];
   physicalTree: TreeNode[];
   warnings: string[];

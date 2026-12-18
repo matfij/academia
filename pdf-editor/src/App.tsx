@@ -1,8 +1,9 @@
 import { AlertTriangle, FileUp, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { EditorPanel, type EditorHandle } from './components/EditorPanel';
+import { PreviewPanel } from './components/PreviewPanel';
 import { StatusBar } from './components/StatusBar';
-import { Toolbar } from './components/Toolbar';
+import { Toolbar, type ViewMode } from './components/Toolbar';
 import { TreePanel } from './components/TreePanel';
 import { exportSourceToPdf } from './pdf/exporter';
 import { createSamplePdf } from './pdf/samplePdf';
@@ -19,7 +20,9 @@ export function App() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [selectedObjKey, setSelectedObjKey] = useState<string | null>(null);
   const [cursor, setCursor] = useState({ line: 1, col: 1 });
-  const [sidebarWidth, setSidebarWidth] = useState(310);
+  const [sidebarWidth, setSidebarWidth] = useState(290);
+  const [previewWidth, setPreviewWidth] = useState(480);
+  const [viewMode, setViewMode] = useState<ViewMode>('split');
   const [isDraggingFile, setIsDraggingFile] = useState(false);
 
   const editorRef = useRef<EditorHandle>(null);
@@ -46,9 +49,7 @@ export function App() {
         setDocKey((k) => k + 1);
         setIsDirty(false);
         setSelectedObjKey(null);
-        flashStatus(
-          `Loaded ${fileName} (${parsed.objectCount} objects)`
-        );
+        flashStatus(`Loaded ${fileName} (${parsed.objectCount} objects)`);
       } catch (err) {
         const msg =
           err instanceof Error ? err.message : 'Failed to parse PDF file.';
@@ -75,7 +76,9 @@ export function App() {
       const bytes = await createSamplePdf();
       await loadPdfBytes(bytes, 'sample-document.pdf');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create sample PDF.');
+      setError(
+        err instanceof Error ? err.message : 'Failed to create sample PDF.'
+      );
       setIsLoading(false);
     }
   }, [loadPdfBytes]);
@@ -88,15 +91,29 @@ export function App() {
   const handleSelectObject = useCallback(
     (objKey: string) => {
       setSelectedObjKey(objKey);
-      // Scan live source so line numbers stay accurate even after edits
+      if (viewMode === 'preview') {
+        setViewMode('split');
+      }
       const liveLocations = scanObjectLocations(currentSource);
       const loc = liveLocations.get(objKey) ?? doc?.objectLocations.get(objKey);
       if (loc) {
-        editorRef.current?.scrollToLine(loc.startLine);
+        // Defer one frame if editor was just unhidden from preview-only mode
+        requestAnimationFrame(() => {
+          editorRef.current?.scrollToLine(loc.startLine);
+        });
       }
     },
-    [currentSource, doc]
+    [currentSource, doc, viewMode]
   );
+
+  const handleOpenSearch = useCallback(() => {
+    if (viewMode === 'preview') {
+      setViewMode('split');
+    }
+    requestAnimationFrame(() => {
+      editorRef.current?.openSearch();
+    });
+  }, [viewMode]);
 
   const handleRefreshTree = useCallback(async () => {
     if (!doc) return;
@@ -111,6 +128,7 @@ export function App() {
               ...prev,
               objectCount: reparsed.objectCount,
               objectLocations: scanObjectLocations(currentSource),
+              pageMappings: reparsed.pageMappings,
               logicalTree: reparsed.logicalTree,
               physicalTree: reparsed.physicalTree,
               warnings: [...exported.warnings, ...reparsed.warnings],
@@ -192,13 +210,16 @@ export function App() {
   };
 
   // Resizable sidebar divider
-  const startResize = (e: React.MouseEvent) => {
+  const startSidebarResize = (e: React.MouseEvent) => {
     e.preventDefault();
     const startX = e.clientX;
     const startWidth = sidebarWidth;
 
     const onMove = (moveEvent: MouseEvent) => {
-      const next = Math.max(200, Math.min(600, startWidth + moveEvent.clientX - startX));
+      const next = Math.max(
+        200,
+        Math.min(560, startWidth + moveEvent.clientX - startX)
+      );
       setSidebarWidth(next);
     };
     const onUp = () => {
@@ -208,6 +229,30 @@ export function App() {
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
   };
+
+  // Resizable preview divider (dragging left makes preview wider)
+  const startPreviewResize = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = previewWidth;
+
+    const onMove = (moveEvent: MouseEvent) => {
+      const next = Math.max(
+        280,
+        Math.min(window.innerWidth - 360, startWidth - (moveEvent.clientX - startX))
+      );
+      setPreviewWidth(next);
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const showEditor = viewMode === 'code' || viewMode === 'split';
+  const showPreview = viewMode === 'split' || viewMode === 'preview';
 
   return (
     <div
@@ -221,10 +266,12 @@ export function App() {
         fileName={doc?.fileName ?? null}
         isDirty={isDirty}
         isLoading={isLoading}
+        viewMode={viewMode}
+        onChangeViewMode={setViewMode}
         onOpenFile={handleOpenFile}
         onLoadSample={handleLoadSample}
         onExportPdf={handleExportPdf}
-        onOpenSearch={() => editorRef.current?.openSearch()}
+        onOpenSearch={handleOpenSearch}
         onRefreshTree={handleRefreshTree}
       />
 
@@ -294,11 +341,14 @@ export function App() {
 
             <div
               className="split-handle"
-              onMouseDown={startResize}
+              onMouseDown={startSidebarResize}
               title="Drag to resize sidebar"
             />
 
-            <section className="editor-pane">
+            <section
+              className="editor-pane"
+              style={{ display: showEditor ? 'block' : 'none' }}
+            >
               <EditorPanel
                 ref={editorRef}
                 docKey={String(docKey)}
@@ -307,6 +357,32 @@ export function App() {
                 onCursorChange={(line, col) => setCursor({ line, col })}
               />
             </section>
+
+            {viewMode === 'split' && (
+              <div
+                className="split-handle"
+                onMouseDown={startPreviewResize}
+                title="Drag to resize preview"
+              />
+            )}
+
+            {showPreview && (
+              <div
+                className="preview-wrapper"
+                style={
+                  viewMode === 'split'
+                    ? { width: `${previewWidth}px`, flexShrink: 0 }
+                    : { flex: 1, minWidth: 0 }
+                }
+              >
+                <PreviewPanel
+                  sourceText={currentSource}
+                  binaryStreams={doc.binaryStreams}
+                  pageMappings={doc.pageMappings}
+                  onJumpToObject={handleSelectObject}
+                />
+              </div>
+            )}
           </>
         )}
       </main>

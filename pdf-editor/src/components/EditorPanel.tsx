@@ -16,6 +16,7 @@ import {
   lineNumbers,
 } from '@codemirror/view';
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+import { pdfSyntaxExtensions } from '../editor/pdfLanguage';
 
 export interface EditorHandle {
   scrollToLine: (lineNumber: number) => void;
@@ -158,6 +159,7 @@ export const EditorPanel = forwardRef<EditorHandle, EditorPanelProps>(
             ...foldKeymap,
             ...searchKeymap,
           ]),
+          ...pdfSyntaxExtensions,
           darkEditorTheme,
           EditorView.updateListener.of((update) => {
             if (update.docChanged) {

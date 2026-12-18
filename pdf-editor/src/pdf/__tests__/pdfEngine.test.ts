@@ -27,6 +27,12 @@ describe('PDF Source Editor Engine', () => {
       expect(node.objKey).toBeTruthy();
       expect(parsed.objectLocations.has(node.objKey!)).toBe(true);
     }
+
+    // Page mappings for Preview -> Code jump should cover both pages
+    expect(parsed.pageMappings).toHaveLength(2);
+    expect(parsed.pageMappings[0].pageNumber).toBe(1);
+    expect(parsed.pageMappings[0].contentObjKeys.length).toBeGreaterThanOrEqual(1);
+    expect(parsed.pageMappings[1].pageNumber).toBe(2);
   });
 
   it('exports edited source with rebuilt xref & stream lengths into a valid PDF', async () => {

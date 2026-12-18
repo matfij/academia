@@ -1,5 +1,8 @@
 import {
+  Code2,
+  Columns2,
   Download,
+  Eye,
   FileCode2,
   FolderOpen,
   RefreshCw,
@@ -8,11 +11,15 @@ import {
 } from 'lucide-react';
 import { useRef } from 'react';
 
+export type ViewMode = 'code' | 'split' | 'preview';
+
 interface ToolbarProps {
   hasDocument: boolean;
   fileName: string | null;
   isDirty: boolean;
   isLoading: boolean;
+  viewMode: ViewMode;
+  onChangeViewMode: (mode: ViewMode) => void;
   onOpenFile: (file: File) => void;
   onLoadSample: () => void;
   onExportPdf: () => void;
@@ -25,6 +32,8 @@ export function Toolbar({
   fileName,
   isDirty,
   isLoading,
+  viewMode,
+  onChangeViewMode,
   onOpenFile,
   onLoadSample,
   onExportPdf,
@@ -80,12 +89,47 @@ export function Toolbar({
         </button>
       </div>
 
-      {fileName && (
-        <div className="toolbar-center" title={fileName}>
-          <span className="file-pill">
-            {fileName}
-            {isDirty && <span className="dirty-dot" title="Unsaved edits" />}
-          </span>
+      {hasDocument && (
+        <div className="toolbar-center">
+          <div className="view-mode-switch" role="tablist" aria-label="View mode">
+            <button
+              role="tab"
+              aria-selected={viewMode === 'code'}
+              className={`seg-btn ${viewMode === 'code' ? 'seg-btn-active' : ''}`}
+              onClick={() => onChangeViewMode('code')}
+              title="Code editor only"
+            >
+              <Code2 size={13} />
+              <span>Code</span>
+            </button>
+            <button
+              role="tab"
+              aria-selected={viewMode === 'split'}
+              className={`seg-btn ${viewMode === 'split' ? 'seg-btn-active' : ''}`}
+              onClick={() => onChangeViewMode('split')}
+              title="Code editor + Live PDF preview"
+            >
+              <Columns2 size={13} />
+              <span>Split</span>
+            </button>
+            <button
+              role="tab"
+              aria-selected={viewMode === 'preview'}
+              className={`seg-btn ${viewMode === 'preview' ? 'seg-btn-active' : ''}`}
+              onClick={() => onChangeViewMode('preview')}
+              title="Live PDF preview only"
+            >
+              <Eye size={13} />
+              <span>Preview</span>
+            </button>
+          </div>
+
+          {fileName && (
+            <span className="file-pill" title={fileName}>
+              {fileName}
+              {isDirty && <span className="dirty-dot" title="Unsaved edits" />}
+            </span>
+          )}
         </div>
       )}
 
